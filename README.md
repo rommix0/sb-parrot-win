@@ -6,6 +6,8 @@ A native Windows port of **Creative Labs Talking Parrot**, the 1989–91 Sound B
 
 It's rewritten in plain C on Win32 (GDI for drawing, winmm for audio). The program logic comes from reverse engineering the original `PARROT.EXE` and `VOICE.DRV`, so it follows the same rules, sample rates and odds. The original EGA pictures (in CGA colours) and voice banks are built into each `.exe`.
 
+Ported by Anthony C. Bartman with the assistance of Claude Opus 5.5.
+
 | Build            | Voice bank                       |
 | ---------------- | -------------------------------- |
 | `Parrot1990.exe` | v1.23 (1990)                     |
