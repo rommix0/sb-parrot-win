@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talking Parrot</title>
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+	#screen { display: block; width: 100%; max-width: 640px; aspect-ratio: 4 / 3; margin: 0.5rem auto; image-rendering: pixelated; background: #000; cursor: pointer; }
+	#status { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Talking Parrot</h1>
+<p>Creative Labs Talking Parrot, the 1989–91 Sound Blaster demo, running in your browser as WebAssembly: an animated
+parrot that squawks its own phrases and repeats whatever you say into the microphone in a sped-up parrot voice. The
+program logic is reverse engineered from the original <code>PARROT.EXE</code> and <code>VOICE.DRV</code>, so it
+follows the same rules, sample rates and odds, with the original pictures and voices.
+<a href="https://github.com/rommix0/sb-parrot-win">Source on GitHub</a>.</p>
+
+<div class="row">
+	<label>Voices <select id="bank">
+		<option value="0">v1.23 (1990)</option>
+		<option value="1">v1.26 (1991), re-recorded</option>
+	</select></label>
+	<button id="start" class="go" type="button" disabled>Start</button>
+	<button id="stop" type="button" disabled>Say goodbye</button>
+</div>
+<p id="status" role="status">Loading the parrot…</p>
+
+<section>
+	<h2>Parrot</h2>
+	<canvas id="screen" width="320" height="200" aria-label="The parrot. Click for a random squawk."></canvas>
+	<dl>
+		<dt><code>1</code> – <code>0</code></dt><dd>Say one of the parrot's phrases</dd>
+		<dt>Any other key, or click the parrot</dt><dd>Random squawk</dd>
+		<dt><code>Up</code> / <code>Down</code></dt><dd>Mic trigger level (140–230); lower is more sensitive</dd>
+		<dt><code>Esc</code></dt><dd>Say goodbye and stop</dd>
+	</dl>
+	<p>Speak and pause: the parrot records until about half a second of quiet, then plays you back faster and
+		higher. If nobody does anything for a few seconds, it chatters on its own. Headphones keep it from
+		hearing itself.</p>
+	<details>
+		<summary>About the pictures and voices</summary>
+		<p>The EGA pictures (shown in the standard CGA colours) and the voice banks come from the original Creative
+			Talking Parrot disks, © Creative Technology Ltd, and are included for preservation. Ported by Anthony
+			C. Bartman with the assistance of Claude Opus 5.5.</p>
+	</details>
+</section>
+
+<script type="module">
+import createParrot from "./parrot.js";
+
+const $ = (id) => document.getElementById(id);
+function report(text, isError) {
+	$("status").textContent = text;
+	$("status").classList.toggle("error", isError);
+}
+
+const screen = $("screen"), g = screen.getContext("2d"), img = g.createImageData(320, 200);
+let m, ctx, src, t0, rate, ticker, mic, micBuf, running = false;
+
+// The C side calls these (see the browser layer at the bottom of parrot.c).
+const hooks = {
+	title: (t) => report(t, false),
+	draw(px, pal) {   // 4-bit pixels, palette as blue, green, red, 0
+		const d = img.data;
+		for (let i = 0; i < px.length; i++) {
+			const c = px[i] * 4;
+			d[i * 4] = pal[c + 2];
+			d[i * 4 + 1] = pal[c + 1];
+			d[i * 4 + 2] = pal[c];
+			d[i * 4 + 3] = 255;
+		}
+		g.putImageData(img, 0, 0);
+	},
+	play(pcm, r) {    // 8-bit unsigned
+		const buf = ctx.createBuffer(1, pcm.length, r);
+		buf.copyToChannel(Float32Array.from(pcm, (s) => (s - 128) / 128), 0);
+		src = ctx.createBufferSource();
+		src.buffer = buf;
+		src.connect(ctx.destination);
+		src.onended = () => { src = null; m._playDone(); };
+		rate = r;
+		t0 = ctx.currentTime;
+		src.start(t0);
+	},
+	pos: () => (src ? Math.floor((ctx.currentTime - t0) * rate) : -1),
+	quit: stop,
+};
+
+try {
+	m = await createParrot(hooks);
+	m._show();
+} catch (e) {
+	report(`The parrot didn't load: ${e.message}`, true);
+	throw e;
+}
+micBuf = m._malloc(4096);
+$("start").disabled = false;
+report("Press Start, and allow the microphone so the parrot can repeat you.", false);
+
+// The microphone as 8-bit unsigned samples at 8 kHz, like the original's Sound Blaster input.
+async function openMic() {
+	try {
+		const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		const node = ctx.createMediaStreamSource(stream);
+		// ponytail: ScriptProcessorNode is deprecated but needs no extra file; move to an AudioWorklet if browsers drop it
+		const sp = ctx.createScriptProcessor(4096, 1, 1);
+		const step = ctx.sampleRate / 8000;
+		let acc = 0, sum = 0, cnt = 0;
+		sp.onaudioprocess = (e) => {
+			const heap = m.HEAPU8;
+			let n = 0;
+			for (const s of e.inputBuffer.getChannelData(0)) {   // average down to 8 kHz
+				sum += s;
+				cnt++;
+				if (++acc >= step) {
+					acc -= step;
+					heap[micBuf + n++] = Math.max(0, Math.min(255, Math.round(128 + 128 * sum / cnt)));
+					sum = cnt = 0;
+				}
+			}
+			m._hear(micBuf, n);
+		};
+		node.connect(sp);
+		sp.connect(ctx.destination);   // silent, but the node only runs when connected
+		return { stream, node, sp };
+	} catch {
+		return null;
+	}
+}
+
+$("start").onclick = async () => {
+	$("start").disabled = $("bank").disabled = true;
+	ctx ??= new AudioContext();
+	await ctx.resume();
+	report("Waiting for the microphone…", false);
+	mic = await openMic();
+	running = true;
+	$("stop").disabled = false;
+	m._begin(+$("bank").value, mic ? 1 : 0);
+	ticker = setInterval(() => m._tick(), 30);
+};
+
+function stop() {
+	running = false;
+	clearInterval(ticker);
+	if (mic) {
+		mic.sp.disconnect();
+		mic.node.disconnect();
+		mic.stream.getTracks().forEach((t) => t.stop());
+		mic = null;
+	}
+	$("start").disabled = $("bank").disabled = false;
+	$("stop").disabled = true;
+	report("The parrot is asleep. Press Start to wake it.", false);
+}
+
+$("stop").onclick = () => {
+	$("stop").disabled = true;
+	m._goodbye();
+};
+screen.onclick = () => running && m._press(10);
+
+const IGNORE = ["Shift", "Control", "Alt", "AltGraph", "CapsLock", "Meta", "Tab"];
+document.addEventListener("keydown", (e) => {
+	if (!running || e.ctrlKey || e.altKey || e.metaKey) return;
+	if (e.key === "ArrowUp" || e.key === "ArrowDown") m._trig(e.key === "ArrowUp" ? 1 : 0);
+	else if (e.key === "Escape") { $("stop").disabled = true; m._goodbye(); }
+	else if (e.repeat || IGNORE.includes(e.key)) return;
+	else m._press(/^Digit\d$/.test(e.code) ? (+e.code[5] + 9) % 10 : 10);   // 1..9, 0 -> 0..9
+	e.preventDefault();
+});
+</script>
+</body>
+</html>

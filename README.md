@@ -32,6 +32,16 @@ Needs MinGW (`gcc`, `windres`) on `PATH`:
 build.bat
 ```
 
+### Browser (WebAssembly)
+
+[Try it in your browser](https://rommix0.github.io/parrot/). The same `parrot.c` builds with Emscripten; `web/index.html` draws to a canvas and plays and records with Web Audio. Both voice banks are built in and the page picks one. Needs `emcc` on `PATH` (run `emsdk_env.bat`):
+
+```bat
+build_web.bat [output folder]
+```
+
+It writes `index.html`, `parrot.js` and `parrot.wasm` to `dist\web` by default. The page expects the site's `../assets/site.css`.
+
 ## Data
 
 The files in `data/` come from the original Creative Talking Parrot disks (© Creative Technology Ltd) and are included for preservation:
