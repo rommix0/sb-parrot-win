@@ -2,6 +2,8 @@
 
 # Creative Labs Talking Parrot (windows port)
 
+[Try it out in the browser](https://rommix0.github.io/parrot/)
+
 A native Windows port of **Creative Labs Talking Parrot**, the 1989–91 Sound Blaster demo: an animated parrot that squawks its own phrases and repeats whatever you say into the mic in a sped-up parrot voice.
 
 It's rewritten in plain C on Win32 (GDI for drawing, winmm for audio). The program logic comes from reverse engineering the original `PARROT.EXE` and `VOICE.DRV`, so it follows the same rules, sample rates and odds. The original EGA pictures (in CGA colours) and voice banks are built into each `.exe`.
